@@ -17,6 +17,7 @@ import android.provider.Settings
 import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -31,6 +32,7 @@ class MainActivity : BridgeActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var promptedNotificationAccessThisSession = false
     private var promptedFullScreenThisSession = false
+    private var promptedRemoteActivationThisSession = false
     private var setupDialog: AlertDialog? = null
     private var activityResumed = false
     private var launchingOwnActivity = false
@@ -76,6 +78,8 @@ class MainActivity : BridgeActivity() {
     // Media is not suspended here: entering PiP pauses the activity and the camera must keep playing.
     override fun onPause() {
         activityResumed = false
+        // The device key cookie must reach disk even if the app is killed right after.
+        CookieManager.getInstance().flush()
         super.onPause()
     }
 
@@ -239,10 +243,15 @@ class MainActivity : BridgeActivity() {
 
     /** Top-level POST so the server's device cookie lands in the WebView's cookie jar. */
     private fun postDeviceEnrollment(enrollment: DeviceEnrollment) {
+        promptedRemoteActivationThisSession = true
         val next = DoorbellConfig.withAppVersion("/")
         val body = "code=${URLEncoder.encode(enrollment.code, "UTF-8")}&next=${URLEncoder.encode(next, "UTF-8")}"
         bridge?.webView?.post {
             bridge?.webView?.postUrl(enrollment.enrollUrl, body.toByteArray(Charsets.UTF_8))
+        }
+        // Persist the new cookie promptly instead of waiting for the WebView's periodic save.
+        for (delay in listOf(3_000L, 10_000L)) {
+            mainHandler.postDelayed({ CookieManager.getInstance().flush() }, delay)
         }
     }
 
@@ -290,7 +299,77 @@ class MainActivity : BridgeActivity() {
             ) {
                 DoorbellNotifier.fullScreenSettingsIntent(this)?.let { startActivity(it) }
             }
+            return
         }
+
+        // Without the device key the public address falls back to the Authelia login.
+        // It can only be issued on the home network, so offer it there.
+        if (!hasDeviceKeyCookie() && isOnWifi() && !promptedRemoteActivationThisSession) {
+            promptedRemoteActivationThisSession = true
+            showRemoteActivationDialog()
+        }
+    }
+
+    private fun hasDeviceKeyCookie(): Boolean {
+        val cookies = CookieManager.getInstance().getCookie(DoorbellConfig.PUBLIC_BASE_URL + "/") ?: return false
+        return cookies.split(';').any { it.trim().startsWith("$DEVICE_KEY_COOKIE=") }
+    }
+
+    private fun showRemoteActivationDialog() {
+        val config = PairingConfig.load(this) ?: return
+        val padding = (20 * resources.displayMetrics.density).toInt()
+        val nameInput = EditText(this).apply {
+            hint = "Seu nome (ex.: Gabriel)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            setSingleLine(true)
+        }
+        val passwordInput = EditText(this).apply {
+            hint = "Senha da campainha"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padding, 0, padding, 0)
+            for (view in listOf(nameInput, passwordInput)) {
+                addView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+        }
+        setupDialog = AlertDialog.Builder(this)
+            .setTitle("Ativar acesso fora de casa")
+            .setMessage("Este celular ainda não está liberado para abrir a campainha fora de casa sem o login. Informe seu nome e a senha da campainha (só funciona no Wi-Fi de casa).")
+            .setView(form)
+            .setNegativeButton("Agora não", null)
+            .setPositiveButton("Ativar", null)
+            .create()
+        setupDialog?.setOnShowListener {
+            setupDialog?.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener { button ->
+                val name = nameInput.text.toString().trim()
+                if (name.isEmpty()) {
+                    nameInput.error = "Informe seu nome"
+                    nameInput.requestFocus()
+                    return@setOnClickListener
+                }
+                button.isEnabled = false
+                PairingConfig.enrollAsync(config, passwordInput.text.toString(), name) { result ->
+                    button.isEnabled = true
+                    passwordInput.text?.clear()
+                    result.onSuccess { enrollment ->
+                        setupDialog?.dismiss()
+                        Toast.makeText(this, "Acesso fora de casa ativado.", Toast.LENGTH_LONG).show()
+                        postDeviceEnrollment(enrollment)
+                    }.onFailure { error ->
+                        passwordInput.requestFocus()
+                        Toast.makeText(this, error.message ?: "Falha ao ativar", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        setupDialog?.setOnDismissListener {
+            setupDialog = null
+            scheduleSpecialAccessCheck()
+        }
+        setupDialog?.show()
     }
 
     private fun showAccessDialog(
@@ -358,6 +437,7 @@ class MainActivity : BridgeActivity() {
 
     companion object {
         private val SETUP_TOKEN = Any()
+        private const val DEVICE_KEY_COOKIE = "doorbell_device"
         private const val BACKGROUND_MIC_TIMEOUT_MS = 60_000L
     }
 }

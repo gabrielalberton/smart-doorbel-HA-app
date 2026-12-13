@@ -95,6 +95,7 @@ class IncomingCallActivity : AppCompatActivity() {
     // No onPause handling: entering PiP pauses the activity and the camera must keep playing.
     // Pure background (not PiP): the microphone and streams are switched off after one minute.
     override fun onStop() {
+        CookieManager.getInstance().flush()
         timeoutHandler.removeCallbacks(backgroundMediaStopRunnable)
         if (!DoorbellPip.isActive(this)) {
             if (::webView.isInitialized) {
@@ -389,13 +390,17 @@ class IncomingCallActivity : AppCompatActivity() {
 
     private fun previewHeightPx(): Int {
         val metrics = resources.displayMetrics
-        val naturalTwoCameraHeight = (metrics.widthPixels * 9 / 8) + dp(4)
-        val maxHeight = (metrics.heightPixels * 0.68f).toInt()
-        return minOf(naturalTwoCameraHeight, maxHeight)
+        // Must match the web call layout: #stage is 10:9 and #secondaryStage 40:27
+        // (both stretched +20%), each with a 4px bottom margin.
+        val twoCameraHeight = (metrics.widthPixels * (9f / 10f + 27f / 40f)).toInt() + dp(8)
+        // The answer/decline buttons only need their own height plus some room.
+        val maxHeight = metrics.heightPixels - dp(MIN_ACTIONS_ZONE_DP)
+        return minOf(twoCameraHeight, maxHeight)
     }
 
     companion object {
         private const val ANSWERED_SESSION_TIMEOUT_MS = 5 * 60 * 1000L
+        private const val MIN_ACTIONS_ZONE_DP = 150
         private const val BACKGROUND_MIC_TIMEOUT_MS = 60_000L
     }
 }

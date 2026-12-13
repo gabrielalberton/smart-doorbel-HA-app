@@ -25,6 +25,7 @@ data class DeviceEnrollment(val enrollUrl: String, val code: String)
 data class PairingResult(val config: RuntimeDoorbellConfig, val enrollment: DeviceEnrollment?)
 
 object PairingConfig {
+    private const val NOT_AT_HOME_MESSAGE = "Não deu para falar com a campainha pela rede de casa. Ative conectado ao Wi-Fi de casa."
     private const val PREFS = "smart_doorbell_pairing"
     private const val PUBLIC_URL = "public_base_url"
     private const val LOCAL_URL = "local_base_url"
@@ -84,8 +85,21 @@ object PairingConfig {
         }.start()
     }
 
-    private fun requestEnrollment(config: RuntimeDoorbellConfig, password: String, deviceName: String): DeviceEnrollment? {
-        if (config.localBaseUrl.isBlank()) return null
+    /** Activates remote access for an already paired phone (home network only). */
+    fun enrollAsync(
+        config: RuntimeDoorbellConfig,
+        password: String,
+        deviceName: String,
+        callback: (Result<DeviceEnrollment>) -> Unit
+    ) {
+        Thread {
+            val result = runCatching { requestEnrollment(config, password, deviceName) }
+            Handler(Looper.getMainLooper()).post { callback(result) }
+        }.start()
+    }
+
+    private fun requestEnrollment(config: RuntimeDoorbellConfig, password: String, deviceName: String): DeviceEnrollment {
+        if (config.localBaseUrl.isBlank()) throw IllegalStateException("Endereço local da campainha não configurado")
         val connection = (URL("${config.localBaseUrl}/api/device/enroll-code").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 2_500
@@ -97,13 +111,25 @@ object PairingConfig {
         }
         try {
             val body = JSONObject().put("password", password).put("name", deviceName).toString().toByteArray(Charsets.UTF_8)
-            connection.outputStream.use { it.write(body) }
-            if (connection.responseCode !in 200..299) return null
+            val status = try {
+                connection.outputStream.use { it.write(body) }
+                connection.responseCode
+            } catch (error: java.io.IOException) {
+                throw java.io.IOException(NOT_AT_HOME_MESSAGE, error)
+            }
+            when (status) {
+                in 200..299 -> Unit
+                401 -> throw SecurityException("Senha incorreta")
+                429 -> throw IllegalStateException("Muitas tentativas. Aguarde alguns minutos.")
+                else -> throw java.io.IOException(NOT_AT_HOME_MESSAGE)
+            }
             val response = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             val enrollUrl = response.optString("enrollUrl")
             val code = response.optString("code")
             // The code is posted from the WebView, so it may only go to the paired public origin.
-            if (!response.optBoolean("ok") || code.isBlank() || !enrollUrl.startsWith("${config.publicBaseUrl}/")) return null
+            if (!response.optBoolean("ok") || code.isBlank() || !enrollUrl.startsWith("${config.publicBaseUrl}/")) {
+                throw IllegalStateException("Resposta inválida do servidor")
+            }
             return DeviceEnrollment(enrollUrl, code)
         } finally {
             connection.disconnect()
