@@ -74,7 +74,10 @@ class IncomingCallActivity : AppCompatActivity() {
             webView.loadUrl(url)
         }
         timeoutHandler.postDelayed(timeoutRunnable, DoorbellNotifier.CALL_TIMEOUT_MS)
-        pipReceiver = DoorbellPip.registerActions(this) { if (::webView.isInitialized) webView else null }
+        pipReceiver = DoorbellPip.registerActions(this, { if (::webView.isInitialized) webView else null }) {
+            DoorbellNotifier.cancelIncomingCall(this)
+            if (!isFinishing) finishAndRemoveTask()
+        }
         DoorbellPip.update(this, autoEnter = false)
     }
 
@@ -119,7 +122,7 @@ class IncomingCallActivity : AppCompatActivity() {
         if (::webView.isInitialized) DoorbellPip.notifyWebView(webView, isInPictureInPictureMode)
         // PiP window closed by the user ends the call session; onDestroy suspends the media.
         if (!isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            if (!isFinishing) finish()
+            if (!isFinishing) finishAndRemoveTask()
         }
     }
 

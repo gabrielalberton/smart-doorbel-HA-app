@@ -1,6 +1,6 @@
 {
   "name": "smart-doorbell-android",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "private": true,
   "scripts": {
     "configure": "node scripts/configure.mjs",

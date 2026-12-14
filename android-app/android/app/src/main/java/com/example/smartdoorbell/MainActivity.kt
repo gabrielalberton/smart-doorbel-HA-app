@@ -59,7 +59,7 @@ class MainActivity : BridgeActivity() {
             loadDoorbellUrl(DoorbellConfig.PUBLIC_BASE_URL + "/", "/")
         }
         if (configured) requestNotificationPermissionIfNeeded()
-        pipReceiver = DoorbellPip.registerActions(this) { bridge?.webView }
+        pipReceiver = DoorbellPip.registerActions(this, { bridge?.webView }) { closeApp() }
     }
 
     override fun onStart() {
@@ -105,11 +105,10 @@ class MainActivity : BridgeActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         DoorbellPip.notifyWebView(bridge?.webView, isInPictureInPictureMode)
-        // PiP window closed by the user: the activity is already stopped, so start the background rule now.
+        // PiP window dismissed (not expanded back): the activity is already stopped. Closing the
+        // small window must close the app completely, not leave it running in the background.
         if (!isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            DoorbellAudio.release(this, bridge?.webView)
-            mainHandler.removeCallbacks(backgroundMediaStopRunnable)
-            mainHandler.postDelayed(backgroundMediaStopRunnable, BACKGROUND_MIC_TIMEOUT_MS)
+            closeApp()
         }
     }
 

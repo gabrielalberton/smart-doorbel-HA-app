@@ -38,8 +38,8 @@
     #busyText { display: none; color: #f8fafc; background: #374151; border-radius: 999px; padding: 7px 10px; font-size: 12px; font-weight: 700; white-space: nowrap; box-shadow: 0 6px 20px rgba(0,0,0,.24); }
     #busyText.visible { display: inline-flex; }
     button.gate { background: #f08c00; }
-    /* Android app 1.0.11+: the reconnect slot becomes a red exit door (Home/Back open the PiP window). */
-    button.exit { background: #c62828; }
+    /* Android app 1.0.11+: the reconnect slot becomes "close app" (Home/Back open the PiP window). */
+    button .close-app-icon { width: 30px; height: 30px; stroke: none; }
     button.update { background: #16a34a; }
     button.warn { background: #df3030; }
     select { max-width: 116px; height: 38px; border-radius: 999px; padding: 0 26px 0 10px; font-weight: 700; font-size: 12px; outline: none; }
@@ -92,7 +92,7 @@
     <span id="busyText" aria-live="polite">Microfone em uso</span>
     <button id="reconnect" title="Reconectar vídeo" aria-label="Reconectar vídeo">
       <svg class="reconnect-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-      <svg class="exit-door-icon hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4H6v16h7"/><path d="M13 4l5 2v12l-5 2z"/><path d="M15 12h.01"/></svg>
+      <svg class="close-app-icon hidden" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" style="fill:#e5383b;stroke:none"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" style="fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round"/></svg>
     </button>
     <button id="gate" class="gate" title="Portão" aria-label="Alternar portão">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V7l8-4 8 4v14"/><path d="M8 21V11h8v10"/><path d="M8 15h8"/><path d="M11 18h.01"/></svg>
@@ -117,7 +117,7 @@
 <script>
 const pageParams = new URLSearchParams(location.search);
 // Android app 1.0.11+ exposes window.CampainhaApp.close(): the reconnect button
-// becomes the exit door (closing and reopening the app also reconnects).
+// becomes "close app" (closing and reopening the app also reconnects).
 const canCloseApp = typeof window.CampainhaApp?.close === 'function' && pageParams.get('native_call') !== '1';
 const nativeCallMode = pageParams.get('native_call') === '1';
 const nativeAppVersion = pageParams.get('app_version') || '';
@@ -604,9 +604,8 @@ async function toggleTalk() {
   await startTalk();
 }
 if (canCloseApp) {
-  reconnectBtn.classList.add('exit');
   reconnectBtn.querySelector('.reconnect-icon').classList.add('hidden');
-  reconnectBtn.querySelector('.exit-door-icon').classList.remove('hidden');
+  reconnectBtn.querySelector('.close-app-icon').classList.remove('hidden');
   reconnectBtn.title = 'Fechar o app';
   reconnectBtn.setAttribute('aria-label', 'Fechar o app');
 }
