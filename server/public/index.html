@@ -38,10 +38,8 @@
     #busyText { display: none; color: #f8fafc; background: #374151; border-radius: 999px; padding: 7px 10px; font-size: 12px; font-weight: 700; white-space: nowrap; box-shadow: 0 6px 20px rgba(0,0,0,.24); }
     #busyText.visible { display: inline-flex; }
     button.gate { background: #f08c00; }
-    /* Android app only: closes the app for real (leaving with Home opens the PiP window). */
-    #closeApp { position: fixed; top: max(14px, calc(env(safe-area-inset-top) + 6px)); right: max(14px, calc(env(safe-area-inset-right) + 6px)); z-index: 5; width: 40px; height: 40px; background: rgba(6,8,12,.55); box-shadow: none; }
-    #closeApp svg { width: 22px; height: 22px; }
-    #closeApp.hidden, body.pip-mode #closeApp, body.native-call #closeApp { display: none; }
+    /* Android app 1.0.11+: the settings slot becomes a red exit door (Home/Back open the PiP window). */
+    button.exit { background: #c62828; }
     button.update { background: #16a34a; }
     button.warn { background: #df3030; }
     select { max-width: 116px; height: 38px; border-radius: 999px; padding: 0 26px 0 10px; font-weight: 700; font-size: 12px; outline: none; }
@@ -77,10 +75,6 @@
   <div id="stage"><video id="video" autoplay playsinline muted></video></div>
   <div id="secondaryStage"><video id="secondaryVideo" autoplay playsinline muted></video></div>
 
-  <button id="closeApp" class="hidden" title="Fechar o app" aria-label="Fechar o app">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>
-  </button>
-
   <div id="status">conectando…</div>
 
   <div class="controls">
@@ -91,6 +85,7 @@
     <button id="settings" title="Configurações" aria-label="Abrir configurações">
       <svg class="settings-gear-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.04.04a2 2 0 1 1-2.83 2.83l-.04-.04A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6l-.03.04a2 2 0 0 1-3.94 0L10 20a1.7 1.7 0 0 0-1-.6 1.7 1.7 0 0 0-1.88.34l-.04.04a2 2 0 1 1-2.83-2.83l.04-.04A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1l-.04-.03a2 2 0 0 1 0-3.94L4 10a1.7 1.7 0 0 0 .6-1 1.7 1.7 0 0 0-.34-1.88l-.04-.04a2 2 0 1 1 2.83-2.83l.04.04A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6l.03-.04a2 2 0 0 1 3.94 0L14 4a1.7 1.7 0 0 0 1 .6 1.7 1.7 0 0 0 1.88-.34l.04-.04a2 2 0 1 1 2.83 2.83l-.04.04A1.7 1.7 0 0 0 19.4 9c.14.36.34.7.6 1l.04.03a2 2 0 0 1 0 3.94L20 14c-.26.3-.46.64-.6 1z"/></svg>
       <svg class="settings-update-icon hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+      <svg class="exit-door-icon hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4H6v16h7"/><path d="M13 4l5 2v12l-5 2z"/><path d="M15 12h.01"/></svg>
     </button>
     <button id="talk" class="primary" title="Segurar para falar" aria-label="Microfone desligado">
       <span id="talkIcon" aria-hidden="true"></span>
@@ -121,16 +116,9 @@
 
 <script>
 const pageParams = new URLSearchParams(location.search);
-// Close button for the Android app (1.0.11+), which exposes window.CampainhaApp.
-(() => {
-  const btn = document.getElementById('closeApp');
-  if (!btn || typeof window.CampainhaApp?.close !== 'function' || pageParams.get('native_call') === '1') return;
-  btn.classList.remove('hidden');
-  btn.onclick = () => {
-    try { window.campainhaStopTalk?.(); } catch {}
-    window.CampainhaApp.close();
-  };
-})();
+// Android app 1.0.11+ exposes window.CampainhaApp.close(): the settings button
+// becomes the exit door and updates show as a banner only when one exists.
+const canCloseApp = typeof window.CampainhaApp?.close === 'function' && pageParams.get('native_call') !== '1';
 const nativeCallMode = pageParams.get('native_call') === '1';
 const nativeAppVersion = pageParams.get('app_version') || '';
 if (nativeCallMode) document.body.classList.add('native-call');
@@ -274,6 +262,13 @@ async function checkAppUpdate(force = false) {
     const manifest = await res.json();
     if (manifest.apkUrl && isVersionNewer(manifest.version, nativeAppVersion)) {
       appUpdateManifest = manifest;
+      if (canCloseApp) {
+        const linkEl = document.getElementById('appDownload');
+        linkEl.href = manifest.apkUrl;
+        document.getElementById('appDownloadText').textContent = `Atualizar para ${manifest.version}`;
+        linkEl.classList.remove('hidden');
+        return;
+      }
       settingsBtn.classList.add('update');
       settingsBtn.querySelector('.settings-gear-icon').classList.add('hidden');
       settingsBtn.querySelector('.settings-update-icon').classList.remove('hidden');
@@ -283,6 +278,10 @@ async function checkAppUpdate(force = false) {
       settingsUpdateBtn.textContent = `Baixar atualização ${manifest.version}`;
     } else {
       appUpdateManifest = null;
+      if (canCloseApp) {
+        document.getElementById('appDownload').classList.add('hidden');
+        return;
+      }
       settingsBtn.classList.remove('update');
       settingsBtn.querySelector('.settings-gear-icon').classList.remove('hidden');
       settingsBtn.querySelector('.settings-update-icon').classList.add('hidden');
@@ -631,7 +630,19 @@ soundBtn.onclick = async () => {
   setSoundIcon();
 };
 gateBtn.onclick = () => toggleGate();
+if (canCloseApp) {
+  settingsBtn.classList.add('exit');
+  settingsBtn.querySelector('.settings-gear-icon').classList.add('hidden');
+  settingsBtn.querySelector('.exit-door-icon').classList.remove('hidden');
+  settingsBtn.title = 'Fechar o app';
+  settingsBtn.setAttribute('aria-label', 'Fechar o app');
+}
 settingsBtn.onclick = () => {
+  if (canCloseApp) {
+    try { window.campainhaStopTalk?.(); } catch {}
+    window.CampainhaApp.close();
+    return;
+  }
   if (appUpdateManifest?.apkUrl) location.href = appUpdateManifest.apkUrl;
   else settingsModal.showModal();
 };
