@@ -38,6 +38,10 @@
     #busyText { display: none; color: #f8fafc; background: #374151; border-radius: 999px; padding: 7px 10px; font-size: 12px; font-weight: 700; white-space: nowrap; box-shadow: 0 6px 20px rgba(0,0,0,.24); }
     #busyText.visible { display: inline-flex; }
     button.gate { background: #f08c00; }
+    /* Android app only: closes the app for real (leaving with Home opens the PiP window). */
+    #closeApp { position: fixed; top: max(14px, calc(env(safe-area-inset-top) + 6px)); right: max(14px, calc(env(safe-area-inset-right) + 6px)); z-index: 5; width: 40px; height: 40px; background: rgba(6,8,12,.55); box-shadow: none; }
+    #closeApp svg { width: 22px; height: 22px; }
+    #closeApp.hidden, body.pip-mode #closeApp, body.native-call #closeApp { display: none; }
     button.update { background: #16a34a; }
     button.warn { background: #df3030; }
     select { max-width: 116px; height: 38px; border-radius: 999px; padding: 0 26px 0 10px; font-weight: 700; font-size: 12px; outline: none; }
@@ -72,6 +76,10 @@
 <body>
   <div id="stage"><video id="video" autoplay playsinline muted></video></div>
   <div id="secondaryStage"><video id="secondaryVideo" autoplay playsinline muted></video></div>
+
+  <button id="closeApp" class="hidden" title="Fechar o app" aria-label="Fechar o app">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>
+  </button>
 
   <div id="status">conectando…</div>
 
@@ -113,6 +121,16 @@
 
 <script>
 const pageParams = new URLSearchParams(location.search);
+// Close button for the Android app (1.0.11+), which exposes window.CampainhaApp.
+(() => {
+  const btn = document.getElementById('closeApp');
+  if (!btn || typeof window.CampainhaApp?.close !== 'function' || pageParams.get('native_call') === '1') return;
+  btn.classList.remove('hidden');
+  btn.onclick = () => {
+    try { window.campainhaStopTalk?.(); } catch {}
+    window.CampainhaApp.close();
+  };
+})();
 const nativeCallMode = pageParams.get('native_call') === '1';
 const nativeAppVersion = pageParams.get('app_version') || '';
 if (nativeCallMode) document.body.classList.add('native-call');

@@ -18,6 +18,7 @@ import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -50,6 +51,7 @@ class MainActivity : BridgeActivity() {
         DoorbellNotifier.ensureChannels(this)
         ApkDownloadSupport.install(this, bridge.webView)
         DoorbellAudio.install(this, bridge.webView)
+        bridge.webView.addJavascriptInterface(AppBridge(), APP_JS_INTERFACE)
         val configured = DoorbellConfig.initialize(this)
         if (!configured) {
             showPairingDialog()
@@ -413,6 +415,23 @@ class MainActivity : BridgeActivity() {
         }
     }
 
+    /** window.CampainhaApp: lets the page's close button really close the app (no PiP). */
+    private inner class AppBridge {
+        @JavascriptInterface
+        fun close() {
+            mainHandler.post { closeApp() }
+        }
+    }
+
+    private fun closeApp() {
+        if (isFinishing || isDestroyed) return
+        DoorbellPip.update(this, autoEnter = false)
+        suspendWebMedia()
+        DoorbellAudio.release(this, bridge?.webView)
+        CookieManager.getInstance().flush()
+        finishAndRemoveTask()
+    }
+
     private fun suspendWebMedia() {
         bridge?.webView?.evaluateJavascript("window.campainhaSuspendMedia?.();", null)
     }
@@ -438,6 +457,7 @@ class MainActivity : BridgeActivity() {
     companion object {
         private val SETUP_TOKEN = Any()
         private const val DEVICE_KEY_COOKIE = "doorbell_device"
+        private const val APP_JS_INTERFACE = "CampainhaApp"
         private const val BACKGROUND_MIC_TIMEOUT_MS = 60_000L
     }
 }
