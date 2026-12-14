@@ -291,12 +291,31 @@ class MainActivity : BridgeActivity() {
             return
         }
 
-        if (!DoorbellNotifier.canUseFullScreenIntent(this) && !promptedFullScreenThisSession) {
+        // Android may switch "full screen notifications" off again when a sideloaded update is
+        // installed. Ask again only if the user did not say "Agora não" recently, so an update
+        // does not bring the same dialog back every time.
+        val setupPrefs = getSharedPreferences(SETUP_PREFS, MODE_PRIVATE)
+        val fullScreenAllowed = DoorbellNotifier.canUseFullScreenIntent(this)
+        if (fullScreenAllowed) {
+            setupPrefs.edit().putBoolean(PREF_FSI_WAS_GRANTED, true).remove(PREF_FSI_SNOOZE_UNTIL).apply()
+        } else if (!promptedFullScreenThisSession &&
+            System.currentTimeMillis() >= setupPrefs.getLong(PREF_FSI_SNOOZE_UNTIL, 0L)
+        ) {
             promptedFullScreenThisSession = true
+            val revokedByUpdate = setupPrefs.getBoolean(PREF_FSI_WAS_GRANTED, false)
             showAccessDialog(
-                title = "Permitir tela cheia",
-                message = "Ative Campainha em “Notificações em tela cheia”. Assim, quando alguém tocar, a tela acende e a câmera aparece mesmo com o celular bloqueado.",
-                positiveLabel = "Abrir configuração"
+                title = if (revokedByUpdate) "Tela cheia foi desligada" else "Permitir tela cheia",
+                message = if (revokedByUpdate) {
+                    "O Android desligou “Notificações em tela cheia” do Campainha (costuma acontecer ao atualizar o app). Sem isso, com o celular bloqueado a campainha só aparece como notificação."
+                } else {
+                    "Ative Campainha em “Notificações em tela cheia”. Assim, quando alguém tocar, a tela acende e a câmera aparece mesmo com o celular bloqueado."
+                },
+                positiveLabel = "Abrir configuração",
+                negativeAction = {
+                    setupPrefs.edit()
+                        .putLong(PREF_FSI_SNOOZE_UNTIL, System.currentTimeMillis() + FSI_SNOOZE_MS)
+                        .apply()
+                }
             ) {
                 DoorbellNotifier.fullScreenSettingsIntent(this)?.let { startActivity(it) }
             }
@@ -377,12 +396,13 @@ class MainActivity : BridgeActivity() {
         title: String,
         message: String,
         positiveLabel: String,
+        negativeAction: () -> Unit = {},
         positiveAction: () -> Unit
     ) {
         setupDialog = AlertDialog.Builder(this)
             .setTitle(title)
             .setMessage(message)
-            .setNegativeButton("Agora não", null)
+            .setNegativeButton("Agora não") { _, _ -> runCatching { negativeAction() } }
             .setPositiveButton(positiveLabel) { _, _ ->
                 runCatching { positiveAction() }
             }
@@ -458,5 +478,9 @@ class MainActivity : BridgeActivity() {
         private const val DEVICE_KEY_COOKIE = "doorbell_device"
         private const val APP_JS_INTERFACE = "CampainhaApp"
         private const val BACKGROUND_MIC_TIMEOUT_MS = 60_000L
+        private const val SETUP_PREFS = "campainha_setup"
+        private const val PREF_FSI_WAS_GRANTED = "fsi_was_granted"
+        private const val PREF_FSI_SNOOZE_UNTIL = "fsi_snooze_until"
+        private const val FSI_SNOOZE_MS = 30L * 24 * 60 * 60 * 1000
     }
 }
