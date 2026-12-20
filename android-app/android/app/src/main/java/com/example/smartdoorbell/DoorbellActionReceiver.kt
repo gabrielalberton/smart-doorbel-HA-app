@@ -16,11 +16,12 @@ class DoorbellActionReceiver : BroadcastReceiver() {
             )
             DoorbellConfig.ACTION_ANSWER -> {
                 DoorbellNotifier.cancelIncomingCall(context)
-                val open = Intent(context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    putExtra(DoorbellConfig.EXTRA_OPEN_URL, intent.getStringExtra(DoorbellConfig.EXTRA_OPEN_URL) ?: DoorbellConfig.DEFAULT_ATTEND_URL)
-                }
-                context.startActivity(open)
+                context.startActivity(
+                    DoorbellNotifier.answerCallIntent(
+                        context,
+                        intent.getStringExtra(DoorbellConfig.EXTRA_OPEN_URL) ?: DoorbellConfig.DEFAULT_ATTEND_URL
+                    )
+                )
             }
             DoorbellConfig.ACTION_DECLINE -> DoorbellNotifier.cancelIncomingCall(context)
         }

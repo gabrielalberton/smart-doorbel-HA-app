@@ -70,10 +70,10 @@ object DoorbellNotifier {
             fullScreenIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val answerIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(DoorbellConfig.EXTRA_OPEN_URL, openUrl)
-        }
+        // "Atender" in the notification answers in the call screen that is already showing
+        // the cameras. Opening MainActivity instead left two pages fighting over the camera
+        // streams and the audio mode, and the call froze until the app was reopened.
+        val answerIntent = answerCallIntent(context, openUrl)
         val declineIntent = Intent(context, DoorbellActionReceiver::class.java).apply {
             action = DoorbellConfig.ACTION_DECLINE
         }
@@ -112,6 +112,14 @@ object DoorbellNotifier {
         NotificationManagerCompat.from(context).notify(CALL_NOTIFICATION_ID, notification)
         runCatching { context.startActivity(fullScreenIntent) }
     }
+
+    fun answerCallIntent(context: Context, openUrl: String): Intent =
+        Intent(context, IncomingCallActivity::class.java).apply {
+            action = DoorbellConfig.ACTION_ANSWER
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(DoorbellConfig.EXTRA_OPEN_URL, openUrl)
+            putExtra(DoorbellConfig.EXTRA_PREVIEW_URL, DoorbellConfig.previewUrlFromAnswer(openUrl))
+        }
 
     fun cancelIncomingCall(context: Context) {
         NotificationManagerCompat.from(context).cancel(CALL_NOTIFICATION_ID)

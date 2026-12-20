@@ -49,6 +49,10 @@ class IncomingCallActivity : AppCompatActivity() {
         if (!isFinishing) finish()
     }
     private var answered = false
+    // The doorbell page finished loading in this WebView (answering can switch it in place).
+    private var pageReady = false
+    // /api/attend (or /atender, which notifies by itself) was already sent for this call.
+    private var attendSent = false
     private var pipReceiver: BroadcastReceiver? = null
     private val backgroundMediaStopRunnable = Runnable { suspendWebMedia() }
 
@@ -79,6 +83,13 @@ class IncomingCallActivity : AppCompatActivity() {
             if (!isFinishing) finishAndRemoveTask()
         }
         DoorbellPip.update(this, autoEnter = false)
+        if (intent.action == DoorbellConfig.ACTION_ANSWER) answer()
+    }
+
+    // singleTop: "Atender" in the notification reaches the call screen that is already open.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == DoorbellConfig.ACTION_ANSWER) answer()
     }
 
     override fun onStart() {
@@ -170,13 +181,16 @@ class IncomingCallActivity : AppCompatActivity() {
             setBackgroundColor(Color.BLACK)
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                    pageReady = false
                     terminalLoadError = false
                     showStatus("Carregando câmeras…")
                 }
 
                 override fun onPageFinished(view: WebView, url: String?) {
-                    if (answered && url != null && DoorbellConfig.isDoorbellHost(Uri.parse(url).host)) {
-                        view.evaluateJavascript("window.campainhaAnswerCall?.();", null)
+                    if (url != null && DoorbellConfig.isDoorbellHost(Uri.parse(url).host)) {
+                        pageReady = true
+                        // Answered while the page was still loading: switch it to the call now.
+                        if (answered) applyAnswerToPage()
                     }
                     if (!terminalLoadError) statusView.visibility = View.GONE
                 }
@@ -316,6 +330,7 @@ class IncomingCallActivity : AppCompatActivity() {
     }
 
     private fun answer() {
+        if (answered) return
         answered = true
         DoorbellNotifier.cancelIncomingCall(this)
         timeoutHandler.removeCallbacks(timeoutRunnable)
@@ -328,31 +343,44 @@ class IncomingCallActivity : AppCompatActivity() {
         showStatus("Atendendo…")
 
         val currentHost = runCatching { Uri.parse(webView.url).host }.getOrNull()
-        if (DoorbellConfig.isDoorbellHost(currentHost)) {
-            webView.evaluateJavascript(
-                """
-                fetch('/api/attend', {
-                    method: 'POST',
-                    credentials: 'include',
-                    headers: {'content-type': 'application/json'},
-                    body: '{}'
-                }).catch(() => {});
-                document.body.classList.remove('native-call');
-                document.body.style.overflow = '';
-                window.campainhaAnswerCall?.();
-                window.scrollTo(0, 0);
-                """.trimIndent(),
-                null
-            )
-            statusView.visibility = View.GONE
-        } else {
+        if (pageReady && DoorbellConfig.isDoorbellHost(currentHost)) {
+            applyAnswerToPage()
+        } else if (terminalLoadError) {
+            // The preview never loaded: open the answer page instead. app_version keeps the
+            // page in app mode (otherwise it offers the APK download as if in a browser).
+            attendSent = true
             DoorbellUrlChooser.chooseAsync(answerUrl, "/atender") { chosenAnswerUrl ->
                 if (isFinishing || isDestroyed) return@chooseAsync
-                webView.loadUrl(chosenAnswerUrl)
+                webView.loadUrl(DoorbellConfig.withAppVersion(chosenAnswerUrl))
             }
         }
+        // Otherwise the preview is still loading; onPageFinished applies the answer.
         timeoutHandler.postDelayed(answeredSessionRunnable, ANSWERED_SESSION_TIMEOUT_MS)
         DoorbellPip.update(this, autoEnter = true)
+    }
+
+    /** Turns the silent preview page into the answered call, in place (same streams). */
+    private fun applyAnswerToPage() {
+        val notifyAttend = if (attendSent) "" else """
+            fetch('/api/attend', {
+                method: 'POST',
+                credentials: 'include',
+                headers: {'content-type': 'application/json'},
+                body: '{}'
+            }).catch(() => {});
+        """.trimIndent()
+        attendSent = true
+        webView.evaluateJavascript(
+            """
+            $notifyAttend
+            document.body.classList.remove('native-call');
+            document.body.style.overflow = '';
+            window.campainhaAnswerCall?.();
+            window.scrollTo(0, 0);
+            """.trimIndent(),
+            null
+        )
+        statusView.visibility = View.GONE
     }
 
     private fun decline() {

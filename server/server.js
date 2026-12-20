@@ -253,9 +253,14 @@ app.post('/api/attend', async () => {
   return { ok: true };
 });
 
-app.get('/atender', async (_req, reply) => {
-  await notifyAttended();
-  return reply.code(302).header('location', '/').send();
+app.get('/atender', async (req, reply) => {
+  // Not awaited: a slow Home Assistant webhook must not hold the answered call page.
+  notifyAttended();
+  // Keep the query (app_version, native_call). Without app_version the page thinks it
+  // runs in a browser and offers the APK download instead of the doorbell controls.
+  const rawUrl = req.raw.url || '';
+  const query = rawUrl.includes('?') ? rawUrl.slice(rawUrl.indexOf('?')) : '';
+  return reply.code(302).header('location', `/${query}`).send();
 });
 app.get('/api/audio-tests', async () => ({
   tests: Object.entries(AUDIO_TESTS).map(([id, test]) => ({ id, label: test.label, dst: test.dst, audio: test.audio })),
